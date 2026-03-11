@@ -1,4 +1,5 @@
 ﻿using BackupDashboardBE.BLL.Base;
+using BackupDashboardBE.BLL.DTOs.Auth;
 using BackupDashboardBE.BLL.DTOs.User;
 namespace BackupDashboardBE.BLL.Interfaces
 {
@@ -10,5 +11,9 @@ namespace BackupDashboardBE.BLL.Interfaces
         Task<BaseResponse<bool>> UpdateAsync(int id, PUTUserDto request);
         Task<BaseResponse<bool>> DeleteSoftAsync(int id); 
         Task<BaseResponse<bool>> DeleteHardAsync(int id);
+
+        // api profile
+        Task<BaseResponse<GETUserDto>> GetMyProfileAsync();
+        Task<BaseResponse<GETUserDto>> UpdateMyProfileAsync(PUTProfileDto request);
     }
 }

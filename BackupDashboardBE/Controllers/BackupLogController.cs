@@ -43,6 +43,7 @@ namespace BackupDashboardBE.API.Controllers
 
 
         [HttpPost("upload-log")]
+        [Authorize(Policy = "SystemAdminOnly")]
         public async Task<IActionResult> UploadLog(IFormFile file)
         {
             if (file == null || file.Length == 0) return BadRequest("Vui lòng chọn file.");

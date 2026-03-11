@@ -1,4 +1,5 @@
 ﻿using BackupDashboardBE.BLL.Base;
+using BackupDashboardBE.BLL.DTOs.Auth;
 using BackupDashboardBE.BLL.DTOs.User;
 using BackupDashboardBE.BLL.Interfaces;
 using BackupDashboardBE.DAL.Data;
@@ -53,12 +54,13 @@ namespace BackupDashboardBE.BLL.Services
 
         public async Task<BaseResponse<GETUserDto>> GetByIdAsync(int id)
         {
+            // Đơn giản chỉ là tìm trong DB. Hàm ApplyTenantFilter đã chặn Admin công ty này xem trộm người của công ty khác rồi.
             var user = await ApplyTenantFilter(_db.Users, u => u.CompanyId == Tenant.CompanyId)
                 .Include(u => u.Company)
                 .FirstOrDefaultAsync(u => u.Id == id);
 
             if (user == null)
-                return BaseResponse<GETUserDto>.Fail("Không tìm thấy người dùng.");
+                return BaseResponse<GETUserDto>.Fail("Không tìm thấy người dùng hoặc bạn không có quyền xem.");
 
             var userDto = new GETUserDto
             {
@@ -74,6 +76,14 @@ namespace BackupDashboardBE.BLL.Services
             };
 
             return BaseResponse<GETUserDto>.Ok(userDto);
+        }
+
+        public async Task<BaseResponse<GETUserDto>> GetMyProfileAsync()
+        {
+            int currentUserId = GetCurrentUserId();
+            if (currentUserId == 0) return BaseResponse<GETUserDto>.Fail("Xác thực thất bại. Vui lòng đăng nhập lại.");
+
+            return await GetByIdAsync(currentUserId);
         }
 
         public async Task<BaseResponse<int>> CreateAsync(POSTUserDto request)
@@ -92,16 +102,13 @@ namespace BackupDashboardBE.BLL.Services
                 IsActive = true
             };
 
-            // --- BẢO MẬT: Bắt lỗi Fail-Fast ---
             if (!Tenant.IsSystemAdmin)
             {
-                // 1. Nếu là CompanyAdmin mà cố tình tạo cho công ty khác -> Từ chối ngay
                 if (request.CompanyId.HasValue && request.CompanyId != Tenant.CompanyId)
                 {
                     return BaseResponse<int>.Fail("Bạn không có quyền tạo tài khoản cho công ty khác.");
                 }
 
-                // 2. Không cho phép tự ý tạo quyền cao nhất
                 if (request.Role == UserRole.SystemAdmin)
                 {
                     return BaseResponse<int>.Fail("Bạn không có quyền tạo tài khoản Quản trị viên hệ thống.");
@@ -111,7 +118,6 @@ namespace BackupDashboardBE.BLL.Services
             }
             else
             {
-                // Nếu là SysAdmin của VNPT: Lấy ID công ty từ Body truyền lên
                 newUser.CompanyId = request.CompanyId;
             }
 
@@ -123,10 +129,12 @@ namespace BackupDashboardBE.BLL.Services
 
         public async Task<BaseResponse<bool>> UpdateAsync(int id, PUTUserDto request)
         {
+            // Tìm nhân viên cần sửa (Đã được bảo vệ bởi TenantFilter)
             var user = await ApplyTenantFilter(_db.Users, u => u.CompanyId == Tenant.CompanyId)
                 .FirstOrDefaultAsync(u => u.Id == id);
 
-            if (user == null) return BaseResponse<bool>.Fail("Không tìm thấy người dùng.");
+            if (user == null)
+                return BaseResponse<bool>.Fail("Không tìm thấy người dùng hoặc bạn không có quyền thao tác.");
 
             if (!Tenant.IsSystemAdmin && request.Role == UserRole.SystemAdmin)
             {
@@ -144,9 +152,10 @@ namespace BackupDashboardBE.BLL.Services
             }
 
             await _db.SaveChangesAsync();
-            return BaseResponse<bool>.Ok(true, "Cập nhật thành công.");
+            return BaseResponse<bool>.Ok(true, "Cập nhật tài khoản thành công.");
         }
 
+        // Xóa mềm
         public async Task<BaseResponse<bool>> DeleteSoftAsync(int id)
         {
             var currentUserIdStr = _httpContextAccessor.HttpContext?.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
@@ -162,7 +171,7 @@ namespace BackupDashboardBE.BLL.Services
 
             if (user == null) return BaseResponse<bool>.Fail("Không tìm thấy người dùng.");
 
-            // Kiểm tra tránh SysAdmin tự khóa tài khoản SysAdmin cuối cùng (Optional nhưng tốt)
+            // Kiểm tra tránh SysAdmin tự khóa tài khoản SysAdmin 
             if (user.Role == UserRole.SystemAdmin && user.IsActive)
             {
                 var activeSysAdminsCount = await _db.Users.CountAsync(u => u.Role == UserRole.SystemAdmin && u.IsActive);
@@ -172,13 +181,13 @@ namespace BackupDashboardBE.BLL.Services
                 }
             }
 
-            user.IsActive = !user.IsActive; // Xóa mềm (Đổi trạng thái)
+            user.IsActive = !user.IsActive;
             await _db.SaveChangesAsync();
 
             string msg = user.IsActive ? "Đã mở khóa tài khoản." : "Đã khóa tài khoản thành công.";
             return BaseResponse<bool>.Ok(true, msg);
         }
-
+        // Xóa cứng
         public async Task<BaseResponse<bool>> DeleteHardAsync(int id)
         {
             var currentUserIdStr = _httpContextAccessor.HttpContext?.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
@@ -189,7 +198,7 @@ namespace BackupDashboardBE.BLL.Services
             }
             var user = await ApplyTenantFilter(_db.Users, u => u.CompanyId == Tenant.CompanyId)
                 .FirstOrDefaultAsync(u => u.Id == id);
-            if(user == null) return BaseResponse<bool>.Fail("Không tìm thấy người dùng.");
+            if (user == null) return BaseResponse<bool>.Fail("Không tìm thấy người dùng.");
             if (user.Role == UserRole.SystemAdmin)
             {
                 var sysAdminCount = await _db.Users.CountAsync(u => u.Role == UserRole.SystemAdmin);
@@ -202,6 +211,49 @@ namespace BackupDashboardBE.BLL.Services
             await _db.SaveChangesAsync();
             return BaseResponse<bool>.Ok(true, "Đã xóa vĩnh viễn tài khoản người dùng thành công.");
 
+        }
+
+
+        private int GetCurrentUserId()
+        {
+            var userIdStr = _httpContextAccessor.HttpContext?.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                         ?? _httpContextAccessor.HttpContext?.User.FindFirst("sub")?.Value;
+
+            int.TryParse(userIdStr, out int userId);
+            return userId;
+        }
+
+
+        public async Task<BaseResponse<GETUserDto>> UpdateMyProfileAsync(PUTProfileDto request)
+        {
+            int currentUserId = GetCurrentUserId();
+            if (currentUserId == 0) return BaseResponse<GETUserDto>.Fail("Xác thực thất bại.");
+
+            var user = await _db.Users
+                .Include(u => u.Company)
+                .FirstOrDefaultAsync(u => u.Id == currentUserId);
+
+            if (user == null) return BaseResponse<GETUserDto>.Fail("Không tìm thấy người dùng.");
+
+            user.FullName = request.FullName;
+            user.Email = request.Email;
+            await _db.SaveChangesAsync();
+
+            // Trả về DTO mới c
+            var userDto = new GETUserDto
+            {
+                Id = user.Id,
+                CompanyId = user.CompanyId,
+                CompanyName = user.Company?.CompanyName ?? "VNPT System",
+                Username = user.Username,
+                FullName = user.FullName,
+                Email = user.Email,
+                Role = user.Role,
+                IsActive = user.IsActive,
+                LastLoginAt = user.LastLoginAt
+            };
+
+            return BaseResponse<GETUserDto>.Ok(userDto, "Cập nhật hồ sơ cá nhân thành công.");
         }
 
     }

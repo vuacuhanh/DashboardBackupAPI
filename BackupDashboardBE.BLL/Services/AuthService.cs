@@ -4,7 +4,9 @@ using BackupDashboardBE.BLL.Exceptions;
 using BackupDashboardBE.BLL.Interfaces;
 using BackupDashboardBE.DAL.Data;
 using BackupDashboardBE.DAL.Entities;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -14,11 +16,22 @@ namespace BackupDashboardBE.BLL.Services
     {
         private readonly AppDbContext _db;
         private readonly IJwtService _jwtService;
+        private readonly IHttpContextAccessor _httpContextAccessor;
 
-        public AuthService(AppDbContext db, IJwtService jwtService)
+        public AuthService(AppDbContext db, IJwtService jwtService, IHttpContextAccessor httpContextAccessor)
         {
             _db = db;
             _jwtService = jwtService;
+            _httpContextAccessor = httpContextAccessor;
+        }
+
+        private int GetCurrentUserId()
+        {
+            var userIdStr = _httpContextAccessor.HttpContext?.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                         ?? _httpContextAccessor.HttpContext?.User.FindFirst("sub")?.Value;
+
+            int.TryParse(userIdStr, out int userId);
+            return userId;
         }
 
         public async Task<BaseResponse<AuthResponse>> LoginAsync(LoginRequest request, string? ipAddress)
@@ -37,12 +50,6 @@ namespace BackupDashboardBE.BLL.Services
             {
                 throw new ErrorException(StatusCode.Forbidden, ErrorCode.UserInactive, "Tài khoản hoặc công ty của bạn đã bị khóa.");
             }
-            // Đoạn này giúp dọn dẹp các token rác và giới hạn số lượng token mỗi user.
-            var activeTokens = await _db.RefreshTokens
-                .Where(rt => rt.UserId == user.Id && rt.RevokedAt == null && rt.ExpiredAt > DateTime.UtcNow)
-                .ToListAsync();
-            // Nếu bạn muốn 1 IP chỉ có 1 phiên, bạn có thể thêm điều kiện lọc: && rt.IpAddress == ipAddress
-            // Sau đó thu hồi chúng: foreach(var t in activeTokens) t.RevokedAt = DateTime.UtcNow;
 
             var authResponse = await GenerateUserTokensAsync(user, ipAddress);
             user.LastLoginAt = DateTime.UtcNow;
@@ -128,6 +135,23 @@ namespace BackupDashboardBE.BLL.Services
                     CompanyName = user.Company?.CompanyName
                 }
             };
+        }
+
+        public async Task<BaseResponse<bool>> ChangeMyPasswordAsync(ChangePasswordDto request)
+        {
+            int currentUserId = GetCurrentUserId();
+            if (currentUserId == 0) return BaseResponse<bool>.Fail("Xác thực thất bại.");
+
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == currentUserId);
+            if (user == null) return BaseResponse<bool>.Fail("Không tìm thấy người dùng.");
+
+            bool isOldPasswordCorrect = BCrypt.Net.BCrypt.Verify(request.OldPassword, user.PasswordHash);
+            if (!isOldPasswordCorrect) return BaseResponse<bool>.Fail("Mật khẩu hiện tại không chính xác.");
+
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+            await _db.SaveChangesAsync();
+
+            return BaseResponse<bool>.Ok(true, "Đổi mật khẩu thành công.");
         }
     }
 }

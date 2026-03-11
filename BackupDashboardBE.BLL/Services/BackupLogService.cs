@@ -264,11 +264,11 @@ namespace BackupDashboardBE.BLL.Services
             }
 
             await _db.SaveChangesAsync();
-            var affectedCompanyIds = records.Select(r => r.UserId).Distinct().ToList();
+            var affectedCompanyIds = records.Select(r => companies[r.UserId].Id).Distinct().ToList();
 
-            foreach (var compId in affectedCompanyIds)
+            foreach (var dbCompanyId in affectedCompanyIds)
             {
-                await CalculateAndUpdateCompanyStorageAsync(compId);
+                await CalculateAndUpdateCompanyStorageAsync(dbCompanyId);
             }
             return BaseResponse<int>.Ok(importedCount, $"Import thành công {importedCount} bản ghi.");
         }

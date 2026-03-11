@@ -43,5 +43,13 @@ namespace BackupDashboardBE.API.Controllers
             var response = await _authService.LogoutAsync(request.RefreshToken);
             return Ok(response);
         }
+
+        [Authorize]
+        [HttpPost("change-password")]
+        public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto request)
+        {
+            var result = await _authService.ChangeMyPasswordAsync(request);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
     }
 }

@@ -8,5 +8,6 @@ namespace BackupDashboardBE.BLL.Interfaces
         Task<BaseResponse<AuthResponse>> LoginAsync(LoginRequest request, string? ipAddress);
         Task<BaseResponse<AuthResponse>> RefreshTokenAsync(RefreshTokenRequest request, string? ipAddress);
         Task<BaseResponse<bool>> LogoutAsync(string refreshToken);
+        Task<BaseResponse<bool>> ChangeMyPasswordAsync(ChangePasswordDto request);
     }
 }
