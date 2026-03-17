@@ -46,7 +46,7 @@ namespace BackupDashboardBE.BLL.Services
                 issuer: _config["Jwt:Issuer"],
                 audience: _config["Jwt:Audience"],
                 claims: claims,
-                expires: DateTime.UtcNow.AddMinutes(30),
+                expires: DateTime.UtcNow.AddHours(2),
                 signingCredentials: creds
             );
 

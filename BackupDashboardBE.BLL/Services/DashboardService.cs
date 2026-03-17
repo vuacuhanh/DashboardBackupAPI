@@ -89,7 +89,8 @@ namespace BackupDashboardBE.BLL.Services
                 {
                     ResourceName = g.Key,
                     TotalProcessedBytes = (long)(g.Sum(x => x.ProcessedGb ?? 0) * GbToBytes),
-                    TotalAddedBytes = (long)(g.Sum(x => x.AddedGb ?? 0) * GbToBytes)
+                    TotalAddedBytes = (long)(g.Sum(x => x.AddedGb ?? 0) * GbToBytes),
+                    TotalStoredBytes = (long)(g.Sum(x => x.StoredGb ?? 0) * GbToBytes )
                 })
                 .OrderByDescending(x => x.TotalProcessedBytes)
                 .Take(top)
@@ -126,8 +127,60 @@ namespace BackupDashboardBE.BLL.Services
 
             return BaseResponse<List<BackupScatterPointDto>>.Ok(result);
         }
+        //4 Trạng thái hoạt động máy chủ
 
-        // 4. BIỂU ĐỒ TREND (XU HƯỚNG BACKUP THEO NGÀY)
+        public async Task<BaseResponse<PaginatedList<LastBackupResourceDto>>> GetLastBackupResourceAsync(int pageNumber, int pageSize, int? companyId = null)
+        {
+            // 1. Kiểm tra quyền chặn truy cập chéo công ty
+            if (!Tenant.IsSystemAdmin && companyId.HasValue && companyId.Value != Tenant.CompanyId)
+                return BaseResponse<PaginatedList<LastBackupResourceDto>>.Fail("Thao tác bị từ chối.");
+
+            // 2. Lọc cơ bản theo Tenant (Phân quyền cốt lõi)
+            var query = ApplyTenantFilter(_db.Resources, r => r.CompanyId == Tenant.CompanyId);
+
+            // 3. SysAdmin muốn lọc riêng 1 công ty
+            if (Tenant.IsSystemAdmin && companyId.HasValue)
+            {
+                query = query.Where(r => r.CompanyId == companyId.Value);
+            }
+
+            var totalCount = await query.CountAsync();
+            var rawItems = await query
+                .Include(r => r.Company)
+                .OrderByDescending(r => r.LastBackupAt) 
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .Select(r => new
+                {
+                    r.Id,
+                    r.ResourceName,
+                    CompanyName = r.Company.CompanyName,
+                    r.IsActive,
+                    r.LastBackupAt
+                })
+                .ToListAsync();
+
+            var now = DateTime.UtcNow;
+            var dtos = rawItems.Select(r => new LastBackupResourceDto
+            {
+                Id = r.Id,
+                ResourceName = r.ResourceName,
+                CompanyName = r.CompanyName,
+                IsActive = r.IsActive,
+                LastBackupAt = r.LastBackupAt,
+                // Logic đánh giá trạng thái mạng của Agent
+                Status = !r.IsActive ? "Đã khóa" :
+                         !r.LastBackupAt.HasValue ? "Chưa có dữ liệu" :
+                         (now - r.LastBackupAt.Value).TotalDays <= 3 ? "Hoạt động" :
+                         (now - r.LastBackupAt.Value).TotalDays <= 7 ? "Cảnh báo" : "Mất kết nối"
+            }).ToList();
+
+            var pagedResult = new PaginatedList<LastBackupResourceDto>(dtos, totalCount, pageNumber, pageSize);
+            return BaseResponse<PaginatedList<LastBackupResourceDto>>.Ok(pagedResult);
+        }
+
+
+        // 5. BIỂU ĐỒ TREND (XU HƯỚNG BACKUP THEO NGÀY)
         public async Task<BaseResponse<List<BackupTrendPointDto>>> GetBackupTrendAsync(int? companyId = null, DateTime? startDate = null, DateTime? endDate = null)
         {
             if (!Tenant.IsSystemAdmin && companyId.HasValue && companyId.Value != Tenant.CompanyId)

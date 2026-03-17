@@ -1,5 +1,4 @@
-﻿
-namespace BackupDashboardBE.DAL.Constants
+﻿namespace BackupDashboardBE.DAL.Constants
 {
     public static class BackupState
     {

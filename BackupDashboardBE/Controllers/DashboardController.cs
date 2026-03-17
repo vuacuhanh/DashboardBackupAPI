@@ -33,11 +33,18 @@ namespace BackupDashboardBE.API.Controllers
         }
 
         [HttpGet("resources-scatter-chart")]
-        public async Task<IActionResult> GetResourceScatterChart([FromQuery] int? companyId = null, [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null)
+        public async Task<IActionResult> GetResourceScatterChart([FromQuery] int? companyId = null,DateTime? startDate = null,DateTime? endDate = null)
         {
             // Truyền đủ 3 biến xuống Service
             var result = await _dashboardService.GetResourceScatterChartAsync(companyId, startDate, endDate);
             return Ok(result);
+        }
+
+        [HttpGet("machine-statuses")]
+        public async Task<IActionResult> GetMachineStatuses([FromQuery] int page = 1,int pageSize = 10,int? companyId = null)
+        {
+            var result = await _dashboardService.GetLastBackupResourceAsync(page, pageSize,companyId);
+            return result.Success ? Ok(result) : BadRequest(result);
         }
 
         //[HttpGet("backup-trend")]
